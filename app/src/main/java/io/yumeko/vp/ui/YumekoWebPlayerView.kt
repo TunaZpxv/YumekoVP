@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -46,6 +47,7 @@ fun YumekoWebPlayerView(
     videoId: String,
     videoTitle: String,
     isInPipMode: Boolean,
+    onOpenFileChooser: (ValueCallback<Array<Uri>>, Array<String>) -> Boolean,
     onFullscreenChanged: (Boolean) -> Unit,
     onEnterPip: () -> Unit,
     onClosePlayer: () -> Unit
@@ -74,7 +76,17 @@ fun YumekoWebPlayerView(
                     settings.mediaPlaybackRequiresUserGesture = false
                     settings.allowFileAccess = false
                     settings.cacheMode = WebSettings.LOAD_NO_CACHE
-                    webChromeClient = WebChromeClient()
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onShowFileChooser(
+                            webView: WebView?,
+                            filePathCallback: ValueCallback<Array<Uri>>?,
+                            fileChooserParams: FileChooserParams?
+                        ): Boolean {
+                            if (filePathCallback == null) return false
+                            val acceptTypes = fileChooserParams?.acceptTypes ?: arrayOf("*/*")
+                            return onOpenFileChooser(filePathCallback, acceptTypes)
+                        }
+                    }
                     webViewClient = WebViewClient()
                     addJavascriptInterface(
                         YumekoAndroidBridge(onFullscreenChanged, onEnterPip),

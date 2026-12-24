@@ -35,9 +35,9 @@ Videos are never written to disk in plaintext, even during playback. Instead, Yu
   - Videos are encrypted in `64 KiB` chunks (`YMKV` format) with unique per-chunk nonces (`baseNonce XOR chunkIndex`) and authenticated chunk indices (`AAD`).
   - Enables **O(1) instant seeking** across multi-gigabyte encrypted videos without ever decrypting the full file to disk.
   - Encrypted thumbnails (`.ymkt`) and encrypted index (`vault_index.enc`) with `.nomedia` isolation.
-- **Embedded Yumeko Video Player V2.0:**
+- **Embedded Yumeko Video Player V2.1:**
   - Served over a loopback-only (`127.0.0.1`) ephemeral token-authenticated HTTP `206 Partial Content` Range server.
-  - Supports YouTube-style **Inline Small Screen ↔ Fullscreen**, **Swipe-Down to Android Picture-in-Picture (PiP)**, `±10s` cumulative seeking, Night Mode DSP, Dual Subtitles, and Video EQ.
+  - Supports YouTube-style **Inline Small Screen ↔ Fullscreen**, **Swipe-Down to Android Picture-in-Picture (PiP)**, **Quality Selector (`Auto` + resolution tiers)**, **External Dub / Audio Track** & **Subtitle** import via Android's native file picker, `±10s` cumulative seeking, and Night Mode DSP.
 
 ---
 

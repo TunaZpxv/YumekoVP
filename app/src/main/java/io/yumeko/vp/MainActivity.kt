@@ -3,10 +3,12 @@ package io.yumeko.vp
 import android.app.PictureInPictureParams
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
 import android.view.WindowManager
+import android.webkit.ValueCallback
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -41,6 +43,19 @@ class MainActivity : ComponentActivity() {
     private var isInPipState by mutableStateOf(false)
     private var pinErrorState by mutableStateOf<String?>(null)
     private var lockoutSecondsState by mutableStateOf(0L)
+    private var isUnlockingState by mutableStateOf(false)
+
+    private var pendingWebFileCallback: ValueCallback<Array<Uri>>? = null
+
+    private val webFileChooserLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        val cb = pendingWebFileCallback
+        pendingWebFileCallback = null
+        if (cb != null) {
+            cb.onReceiveValue(if (uris.isNotEmpty()) uris.toTypedArray() else null)
+        }
+    }
 
     private val galleryPicker = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -66,7 +81,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Block screenshots and recent-apps preview of encrypted vault
         window.setFlags(
             WindowManager.LayoutParams.FLAG_SECURE,
             WindowManager.LayoutParams.FLAG_SECURE
@@ -103,22 +117,48 @@ class MainActivity : ComponentActivity() {
                         lockoutSeconds = lockoutSecondsState,
                         errorMessage = pinErrorState,
                         onPinComplete = { pin ->
-                            if (!hasPin) {
-                                val key = pinManager.createPin(pin)
-                                hasPin = true
-                                pinErrorState = null
-                                unlockWithKey(key)
-                            } else {
-                                val key = pinManager.verifyPin(pin)
-                                if (key != null) {
-                                    pinErrorState = null
-                                    unlockWithKey(key)
-                                } else {
-                                    lockoutSecondsState = pinManager.remainingLockoutSeconds()
-                                    pinErrorState = if (lockoutSecondsState > 0) {
-                                        "Locked for ${lockoutSecondsState}s"
+                            if (isUnlockingState) return@PinLockScreen
+                            isUnlockingState = true
+                            pinErrorState = null
+                            scope.launch(Dispatchers.IO) {
+                                try {
+                                    if (!hasPin) {
+                                        val key = pinManager.createPin(pin)
+                                        streamServer.start(key)
+                                        val items = vaultRepo.loadIndex(key)
+                                        withContext(Dispatchers.Main) {
+                                            hasPin = true
+                                            vaultKeyState = key
+                                            videosState = items
+                                            isUnlockingState = false
+                                        }
                                     } else {
-                                        "Incorrect PIN"
+                                        val key = pinManager.verifyPin(pin)
+                                        if (key != null) {
+                                            streamServer.start(key)
+                                            val items = vaultRepo.loadIndex(key)
+                                            withContext(Dispatchers.Main) {
+                                                vaultKeyState = key
+                                                videosState = items
+                                                isUnlockingState = false
+                                            }
+                                        } else {
+                                            val lock = pinManager.remainingLockoutSeconds()
+                                            withContext(Dispatchers.Main) {
+                                                lockoutSecondsState = lock
+                                                pinErrorState = if (lock > 0) {
+                                                    "Locked for ${lock}s"
+                                                } else {
+                                                    "Incorrect PIN"
+                                                }
+                                                isUnlockingState = false
+                                            }
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    withContext(Dispatchers.Main) {
+                                        pinErrorState = e.message ?: "Security error"
+                                        isUnlockingState = false
                                     }
                                 }
                             }
@@ -133,6 +173,17 @@ class MainActivity : ComponentActivity() {
                         videoId = currentVideo.id,
                         videoTitle = currentVideo.title,
                         isInPipMode = isInPipState,
+                        onOpenFileChooser = { callback, _ ->
+                            pendingWebFileCallback?.onReceiveValue(null)
+                            pendingWebFileCallback = callback
+                            try {
+                                webFileChooserLauncher.launch(arrayOf("*/*"))
+                                true
+                            } catch (_: Exception) {
+                                pendingWebFileCallback = null
+                                false
+                            }
+                        },
                         onFullscreenChanged = { fs ->
                             runOnUiThread { applyFullscreenSystemUi(fs) }
                         },
@@ -175,12 +226,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-    }
-
-    private fun unlockWithKey(key: SecretKey) {
-        vaultKeyState = key
-        streamServer.start(key)
-        videosState = vaultRepo.loadIndex(key)
     }
 
     private fun lockVault() {

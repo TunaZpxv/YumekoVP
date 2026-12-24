@@ -311,16 +311,45 @@ class PinSecurityManager(private val context: Context) {
         val wrappedB64 = prefs.getString(KEY_WRAPPED_VAULT_KEY, null)
         if (wrappedB64 != null) {
             val wrapped = android.util.Base64.decode(wrappedB64, android.util.Base64.NO_WRAP)
-            val rawKey = ChunkedVaultCipher.decryptBytes(wrapped, masterKey)
+            val rawKey = decryptWithKeystore(wrapped, masterKey)
             return SecretKeySpec(rawKey, "AES")
         }
 
         val vaultKey = ChunkedVaultCipher.generateAesKey()
-        val wrapped = ChunkedVaultCipher.encryptBytes(vaultKey.encoded, masterKey)
+        val wrapped = encryptWithKeystore(vaultKey.encoded, masterKey)
         prefs.edit()
             .putString(KEY_WRAPPED_VAULT_KEY, android.util.Base64.encodeToString(wrapped, android.util.Base64.NO_WRAP))
             .apply()
         return vaultKey
+    }
+
+    /**
+     * AndroidKeyStore keys with setRandomizedEncryptionRequired(true) reject caller-supplied IVs
+     * during ENCRYPT_MODE. Let Keystore generate cipher.iv and store [ivLen][iv][ciphertext].
+     */
+    private fun encryptWithKeystore(plain: ByteArray, masterKey: SecretKey): ByteArray {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, masterKey)
+        val iv = cipher.iv
+        val enc = cipher.doFinal(plain)
+        return byteArrayOf(iv.size.toByte()) + iv + enc
+    }
+
+    private fun decryptWithKeystore(payload: ByteArray, masterKey: SecretKey): ByteArray {
+        require(payload.size > 2) { "Wrapped key payload too short" }
+        val ivLen = payload[0].toInt() and 0xFF
+        require(payload.size > 1 + ivLen + ChunkedVaultCipher.GCM_TAG_BYTES) {
+            "Corrupted wrapped key payload"
+        }
+        val iv = payload.copyOfRange(1, 1 + ivLen)
+        val enc = payload.copyOfRange(1 + ivLen, payload.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            Cipher.DECRYPT_MODE,
+            masterKey,
+            GCMParameterSpec(ChunkedVaultCipher.GCM_TAG_BITS, iv)
+        )
+        return cipher.doFinal(enc)
     }
 
     private fun getOrCreateKeystoreMasterKey(): SecretKey {
