@@ -1,0 +1,37 @@
+[
+  {
+    "id": 1,
+    "title": "Intro: Sahne Işıkları & Açılış",
+    "startSec": 0,
+    "endSec": 25,
+    "kind": "intro"
+  },
+  {
+    "id": 2,
+    "title": "Bölüm 1: Perde Açılıyor",
+    "startSec": 25,
+    "endSec": 105,
+    "kind": "content"
+  },
+  {
+    "id": 3,
+    "title": "Bölüm 2: Gece Şehri & Dijital Sahne",
+    "startSec": 105,
+    "endSec": 210,
+    "kind": "content"
+  },
+  {
+    "id": 4,
+    "title": "Bölüm 3: Büyük Final Performansı",
+    "startSec": 210,
+    "endSec": 310,
+    "kind": "content"
+  },
+  {
+    "id": 5,
+    "title": "Kapanış & Jenerik",
+    "startSec": 310,
+    "endSec": 334.62,
+    "kind": "credits"
+  }
+]
