@@ -191,8 +191,10 @@ class MainActivity : ComponentActivity() {
                             runOnUiThread { enterAndroidPip() }
                         },
                         onClosePlayer = {
-                            activeVideoState = null
-                            applyFullscreenSystemUi(false)
+                            runOnUiThread {
+                                activeVideoState = null
+                                applyFullscreenSystemUi(false)
+                            }
                         }
                     )
                 }

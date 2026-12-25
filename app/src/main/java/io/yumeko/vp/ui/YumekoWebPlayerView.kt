@@ -36,7 +36,8 @@ private const val TAG = "YumekoWebPlayer"
 
 class YumekoAndroidBridge(
     private val onFullscreen: (Boolean) -> Unit,
-    private val onEnterPip: () -> Unit
+    private val onEnterPip: () -> Unit,
+    private val onClosePlayer: () -> Unit
 ) {
     @JavascriptInterface
     fun setFullscreen(fullscreen: Boolean) {
@@ -46,6 +47,11 @@ class YumekoAndroidBridge(
     @JavascriptInterface
     fun enterPip() {
         onEnterPip()
+    }
+
+    @JavascriptInterface
+    fun closePlayer() {
+        onClosePlayer()
     }
 }
 
@@ -138,28 +144,13 @@ fun YumekoWebPlayerView(
                             }
                         }
                         addJavascriptInterface(
-                            YumekoAndroidBridge(onFullscreenChanged, onEnterPip),
+                            YumekoAndroidBridge(onFullscreenChanged, onEnterPip, onClosePlayer),
                             "YumekoAndroid"
                         )
                         loadUrl(playerUrl)
                     }
                 }
             )
-        }
-
-        if (!isInPipMode) {
-            IconButton(
-                onClick = onClosePlayer,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(top = 12.dp, start = 8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back to Vault",
-                    tint = Color.White
-                )
-            }
         }
     }
 }
