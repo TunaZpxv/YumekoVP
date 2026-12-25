@@ -5,8 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Lock
@@ -29,6 +31,7 @@ import io.yumeko.vp.R
 fun PinLockScreen(
     isSetupMode: Boolean,
     lockoutSeconds: Long,
+    isUnlocking: Boolean,
     errorMessage: String?,
     onPinComplete: (String) -> Unit
 ) {
@@ -89,12 +92,15 @@ fun PinLockScreen(
                     listOf(Color(0xFF0A0A0F), Color(0xFF050507))
                 )
             )
-            .padding(horizontal = 24.dp, vertical = 32.dp)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 20.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 400.dp)
+                .verticalScroll(rememberScrollState())
                 .align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
@@ -209,7 +215,7 @@ fun PinLockScreen(
 
                     Button(
                         onClick = { handleConfirm() },
-                        enabled = pin.length >= 4 && lockoutSeconds == 0L,
+                        enabled = pin.length >= 4 && lockoutSeconds == 0L && !isUnlocking,
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color(0xFFE50914),
@@ -218,7 +224,15 @@ fun PinLockScreen(
                         contentPadding = PaddingValues(0.dp),
                         modifier = Modifier.size(72.dp)
                     ) {
-                        Text("OK", fontWeight = FontWeight.Bold, color = Color.White)
+                        if (isUnlocking) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        } else {
+                            Text("OK", fontWeight = FontWeight.Bold, color = Color.White)
+                        }
                     }
                 }
             }

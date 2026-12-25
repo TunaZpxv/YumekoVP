@@ -19,7 +19,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -178,9 +181,16 @@ fun VaultHomeScreen(
                     contentPadding = PaddingValues(bottom = 96.dp)
                 ) {
                     items(videos, key = { it.id }) { item ->
+                        val thumbBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = item.id) {
+                            value = withContext(Dispatchers.IO) {
+                                loadThumbnail(item.id)?.let {
+                                    BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap()
+                                }
+                            }
+                        }
                         VaultVideoCard(
                             item = item,
-                            thumbBytes = remember(item.id) { loadThumbnail(item.id) },
+                            bitmap = thumbBitmap,
                             onClick = { onPlayVideo(item) },
                             onDelete = { pendingDelete = item }
                         )
@@ -230,13 +240,10 @@ fun VaultHomeScreen(
 @Composable
 private fun VaultVideoCard(
     item: VaultVideoItem,
-    thumbBytes: ByteArray?,
+    bitmap: ImageBitmap?,
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val bitmap = remember(thumbBytes) {
-        thumbBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
-    }
 
     Column(
         modifier = Modifier

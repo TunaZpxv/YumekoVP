@@ -14,7 +14,22 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -25,10 +40,13 @@ import io.yumeko.vp.server.EncryptedVaultStreamServer
 import io.yumeko.vp.ui.PinLockScreen
 import io.yumeko.vp.ui.VaultHomeScreen
 import io.yumeko.vp.ui.YumekoWebPlayerView
+import io.yumeko.vp.update.AppUpdater
+import io.yumeko.vp.update.UpdateRelease
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import javax.crypto.SecretKey
 
 class MainActivity : ComponentActivity() {
@@ -45,11 +63,14 @@ class MainActivity : ComponentActivity() {
     private var lockoutSecondsState by mutableStateOf(0L)
     private var isUnlockingState by mutableStateOf(false)
 
+    // Prevents Auto-Lock from locking the vault while system file/gallery picker is open
+    private var suppressAutoLockOnce = false
     private var pendingWebFileCallback: ValueCallback<Array<Uri>>? = null
 
     private val webFileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
+        suppressAutoLockOnce = false
         val cb = pendingWebFileCallback
         pendingWebFileCallback = null
         if (cb != null) {
@@ -60,6 +81,7 @@ class MainActivity : ComponentActivity() {
     private val galleryPicker = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
+        suppressAutoLockOnce = false
         val key = vaultKeyState ?: return@registerForActivityResult
         if (uri != null) {
             isImportingState = true
@@ -85,6 +107,12 @@ class MainActivity : ComponentActivity() {
             WindowManager.LayoutParams.FLAG_SECURE,
             WindowManager.LayoutParams.FLAG_SECURE
         )
+        window.statusBarColor = android.graphics.Color.parseColor("#050507")
+        window.navigationBarColor = android.graphics.Color.parseColor("#050507")
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
 
         pinManager = PinSecurityManager(applicationContext)
         vaultRepo = VaultRepository(applicationContext)
@@ -94,6 +122,22 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             var hasPin by remember { mutableStateOf(pinManager.hasPin()) }
             var autoLock by remember { mutableStateOf(pinManager.isAutoLockEnabled()) }
+
+            // GitHub Auto-Update state
+            var availableUpdate by remember { mutableStateOf<UpdateRelease?>(null) }
+            var isDownloadingUpdate by remember { mutableStateOf(false) }
+            var downloadProgress by remember { mutableStateOf(0) }
+            var updateError by remember { mutableStateOf<String?>(null) }
+            var downloadedApkFile by remember { mutableStateOf<File?>(null) }
+
+            LaunchedEffect(Unit) {
+                val found = withContext(Dispatchers.IO) {
+                    AppUpdater.checkForUpdate(BuildConfig.VERSION_NAME)
+                }
+                if (found != null) {
+                    availableUpdate = found
+                }
+            }
 
             LaunchedEffect(lockoutSecondsState) {
                 while (lockoutSecondsState > 0) {
@@ -115,6 +159,7 @@ class MainActivity : ComponentActivity() {
                     PinLockScreen(
                         isSetupMode = !hasPin,
                         lockoutSeconds = lockoutSecondsState,
+                        isUnlocking = isUnlockingState,
                         errorMessage = pinErrorState,
                         onPinComplete = { pin ->
                             if (isUnlockingState) return@PinLockScreen
@@ -176,10 +221,12 @@ class MainActivity : ComponentActivity() {
                         onOpenFileChooser = { callback, _ ->
                             pendingWebFileCallback?.onReceiveValue(null)
                             pendingWebFileCallback = callback
+                            suppressAutoLockOnce = true
                             try {
                                 webFileChooserLauncher.launch(arrayOf("*/*"))
                                 true
                             } catch (_: Exception) {
+                                suppressAutoLockOnce = false
                                 pendingWebFileCallback = null
                                 false
                             }
@@ -206,6 +253,7 @@ class MainActivity : ComponentActivity() {
                         autoLockEnabled = autoLock,
                         loadThumbnail = { id -> vaultRepo.loadDecryptedThumbnail(id, currentKey) },
                         onImportFromGallery = {
+                            suppressAutoLockOnce = true
                             galleryPicker.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
                             )
@@ -226,6 +274,108 @@ class MainActivity : ComponentActivity() {
                         onChangePin = { oldP, newP -> pinManager.changePin(oldP, newP) }
                     )
                 }
+            }
+
+            // GitHub Auto-Update Prompt ("Güncelle" / "Sonra")
+            availableUpdate?.let { rel ->
+                AlertDialog(
+                    onDismissRequest = {
+                        if (!isDownloadingUpdate) availableUpdate = null
+                    },
+                    containerColor = Color(0xFF1F1F1F),
+                    title = {
+                        Text(
+                            "Yeni Güncelleme Mevcut (${rel.tagName})",
+                            color = Color.White,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                if (rel.notes.isNotBlank()) rel.notes.take(280)
+                                else "YumekoVP için yeni sürüm (${rel.versionName}) GitHub'da yayınlandı.",
+                                color = Color(0xFFD4D4D8),
+                                fontSize = 13.sp
+                            )
+                            if (isDownloadingUpdate) {
+                                Spacer(Modifier.height(4.dp))
+                                LinearProgressIndicator(
+                                    progress = { downloadProgress / 100f },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = Color(0xFFE50914),
+                                    trackColor = Color.White.copy(alpha = 0.15f)
+                                )
+                                Text(
+                                    "İndiriliyor: %$downloadProgress",
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    fontSize = 12.sp
+                                )
+                            }
+                            updateError?.let { err ->
+                                Text(err, color = Color(0xFFFF4D58), fontSize = 12.sp)
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            enabled = !isDownloadingUpdate,
+                            onClick = {
+                                val readyApk = downloadedApkFile
+                                if (readyApk != null && readyApk.exists()) {
+                                    suppressAutoLockOnce = true
+                                    val started = AppUpdater.installApk(this@MainActivity, readyApk)
+                                    if (started) availableUpdate = null
+                                    return@TextButton
+                                }
+
+                                isDownloadingUpdate = true
+                                downloadProgress = 0
+                                updateError = null
+                                scope.launch(Dispatchers.IO) {
+                                    try {
+                                        val apk = AppUpdater.downloadApk(
+                                            applicationContext,
+                                            rel.apkUrl
+                                        ) { pct ->
+                                            runOnUiThread { downloadProgress = pct }
+                                        }
+                                        withContext(Dispatchers.Main) {
+                                            downloadedApkFile = apk
+                                            isDownloadingUpdate = false
+                                            suppressAutoLockOnce = true
+                                            val started = AppUpdater.installApk(this@MainActivity, apk)
+                                            if (started) {
+                                                availableUpdate = null
+                                            } else {
+                                                updateError = "Bilinmeyen kaynak izni verip tekrar 'Güncelle'ye dokunun."
+                                            }
+                                        }
+                                    } catch (e: Exception) {
+                                        withContext(Dispatchers.Main) {
+                                            isDownloadingUpdate = false
+                                            updateError = e.message ?: "İndirme başarısız"
+                                        }
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(
+                                if (downloadedApkFile != null) "Kur" else "Güncelle",
+                                color = Color(0xFFE50914),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        if (!isDownloadingUpdate) {
+                            TextButton(onClick = { availableUpdate = null }) {
+                                Text("Sonra", color = Color.White.copy(alpha = 0.8f))
+                            }
+                        }
+                    }
+                )
             }
         }
     }
@@ -262,7 +412,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (activeVideoState != null) {
+        if (activeVideoState != null && !suppressAutoLockOnce) {
             enterAndroidPip()
         }
     }
@@ -277,7 +427,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (pinManager.isAutoLockEnabled() && !isInPictureInPictureMode && !isChangingConfigurations) {
+        if (pinManager.isAutoLockEnabled() &&
+            !suppressAutoLockOnce &&
+            !isInPictureInPictureMode &&
+            !isChangingConfigurations
+        ) {
             lockVault()
         }
     }
