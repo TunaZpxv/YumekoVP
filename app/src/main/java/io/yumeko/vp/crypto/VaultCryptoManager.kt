@@ -231,6 +231,7 @@ class PinSecurityManager(private val context: Context) {
         private const val KEY_FAILED_ATTEMPTS = "failed_attempts"
         private const val KEY_LOCKOUT_UNTIL = "lockout_until_ms"
         private const val KEY_AUTO_LOCK = "auto_lock_bg"
+        private const val KEY_START_MUTED = "start_muted"
         private const val KEYSTORE_ALIAS = "yumeko_vp_master_key"
         private const val PBKDF2_ITERATIONS = 120_000
 
@@ -252,6 +253,12 @@ class PinSecurityManager(private val context: Context) {
 
     fun setAutoLockEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_AUTO_LOCK, enabled).apply()
+    }
+
+    fun isStartMutedEnabled(): Boolean = prefs.getBoolean(KEY_START_MUTED, false)
+
+    fun setStartMutedEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_START_MUTED, enabled).apply()
     }
 
     fun remainingLockoutSeconds(): Long {

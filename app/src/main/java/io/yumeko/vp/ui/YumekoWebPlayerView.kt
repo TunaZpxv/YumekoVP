@@ -49,6 +49,7 @@ fun YumekoWebPlayerView(
     authToken: String,
     videoId: String,
     videoTitle: String,
+    startMuted: Boolean = false,
     modifier: Modifier = Modifier,
     onWebViewReady: (WebView?) -> Unit = {},
     onOpenFileChooser: (ValueCallback<Array<Uri>>, Array<String>) -> Boolean,
@@ -58,7 +59,8 @@ fun YumekoWebPlayerView(
     val streamUrl = "http://127.0.0.1:$serverPort/stream/$videoId?token=$authToken"
     val playerUrl = "http://127.0.0.1:$serverPort/index.html" +
         "?vaultStream=${Uri.encode(streamUrl)}" +
-        "&vaultTitle=${Uri.encode(videoTitle)}"
+        "&vaultTitle=${Uri.encode(videoTitle)}" +
+        "&muted=${if (startMuted) "1" else "0"}"
 
     Box(
         modifier = modifier.background(Color.Black)

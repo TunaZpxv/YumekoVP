@@ -119,6 +119,7 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             var hasPin by remember { mutableStateOf(pinManager.hasPin()) }
             var autoLock by remember { mutableStateOf(pinManager.isAutoLockEnabled()) }
+            var startMuted by remember { mutableStateOf(pinManager.isStartMutedEnabled()) }
 
             // GitHub Auto-Update state
             var availableUpdate by remember { mutableStateOf<UpdateRelease?>(null) }
@@ -229,6 +230,7 @@ class MainActivity : ComponentActivity() {
                         video = currentVideo,
                         allVideos = videosState,
                         isFullscreen = isPlayerFullscreenState,
+                        startMuted = startMuted,
                         loadThumbnail = { id -> vaultRepo.loadDecryptedThumbnail(id, currentKey) },
                         onSelectVideo = { nextItem ->
                             activeVideoState = nextItem
@@ -287,6 +289,7 @@ class MainActivity : ComponentActivity() {
                         videos = videosState,
                         isImporting = isImportingState,
                         autoLockEnabled = autoLock,
+                        startMutedEnabled = startMuted,
                         loadThumbnail = { id -> vaultRepo.loadDecryptedThumbnail(id, currentKey) },
                         onImportFromGallery = {
                             suppressAutoLockOnce = true
@@ -317,6 +320,10 @@ class MainActivity : ComponentActivity() {
                         onToggleAutoLock = { enabled ->
                             autoLock = enabled
                             pinManager.setAutoLockEnabled(enabled)
+                        },
+                        onToggleStartMuted = { enabled ->
+                            startMuted = enabled
+                            pinManager.setStartMutedEnabled(enabled)
                         },
                         onChangePin = { oldP, newP -> pinManager.changePin(oldP, newP) }
                     )

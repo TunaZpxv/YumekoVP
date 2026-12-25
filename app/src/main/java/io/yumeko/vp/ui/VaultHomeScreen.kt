@@ -40,6 +40,7 @@ fun VaultHomeScreen(
     videos: List<VaultVideoItem>,
     isImporting: Boolean,
     autoLockEnabled: Boolean,
+    startMutedEnabled: Boolean,
     loadThumbnail: (String) -> ByteArray?,
     onImportFromGallery: () -> Unit,
     onPlayVideo: (VaultVideoItem) -> Unit,
@@ -47,6 +48,7 @@ fun VaultHomeScreen(
     onDeleteVideo: (VaultVideoItem) -> Unit,
     onLockVault: () -> Unit,
     onToggleAutoLock: (Boolean) -> Unit,
+    onToggleStartMuted: (Boolean) -> Unit,
     onChangePin: (String, String) -> Boolean
 ) {
     var pendingDelete by remember { mutableStateOf<VaultVideoItem?>(null) }
@@ -213,7 +215,9 @@ fun VaultHomeScreen(
     if (showSettings) {
         VaultSettingsDialog(
             autoLockEnabled = autoLockEnabled,
+            startMutedEnabled = startMutedEnabled,
             onToggleAutoLock = onToggleAutoLock,
+            onToggleStartMuted = onToggleStartMuted,
             onChangePin = onChangePin,
             onDismiss = { showSettings = false }
         )
@@ -407,6 +411,19 @@ private fun VaultFeedCard(
 }
 
 @Composable
+private fun darkOutlinedTextFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Color.White,
+    unfocusedTextColor = Color.White,
+    focusedContainerColor = Color(0xFF101016),
+    unfocusedContainerColor = Color(0xFF101016),
+    cursorColor = Color(0xFFE50914),
+    focusedBorderColor = Color(0xFFE50914),
+    unfocusedBorderColor = Color(0xFF3F3F4A),
+    focusedLabelColor = Color(0xFFFF4D58),
+    unfocusedLabelColor = Color(0xFFA1A1AA)
+)
+
+@Composable
 fun EditVideoMetadataDialog(
     item: VaultVideoItem,
     onSave: (String, String) -> Unit,
@@ -414,6 +431,7 @@ fun EditVideoMetadataDialog(
 ) {
     var title by remember(item.id) { mutableStateOf(item.title) }
     var description by remember(item.id) { mutableStateOf(item.description) }
+    val fieldColors = darkOutlinedTextFieldColors()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -426,6 +444,7 @@ fun EditVideoMetadataDialog(
                     onValueChange = { title = it },
                     label = { Text("Başlık") },
                     singleLine = true,
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -434,6 +453,7 @@ fun EditVideoMetadataDialog(
                     label = { Text("Açıklama (isteğe bağlı)") },
                     minLines = 2,
                     maxLines = 4,
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -454,18 +474,21 @@ fun EditVideoMetadataDialog(
 @Composable
 private fun VaultSettingsDialog(
     autoLockEnabled: Boolean,
+    startMutedEnabled: Boolean,
     onToggleAutoLock: (Boolean) -> Unit,
+    onToggleStartMuted: (Boolean) -> Unit,
     onChangePin: (String, String) -> Boolean,
     onDismiss: () -> Unit
 ) {
     var oldPin by remember { mutableStateOf("") }
     var newPin by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf<String?>(null) }
+    val fieldColors = darkOutlinedTextFieldColors()
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF181820),
-        title = { Text("Kasa Güvenlik Ayarları", color = Color.White) },
+        title = { Text("Kasa ve Oynatıcı Ayarları", color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
@@ -473,7 +496,25 @@ private fun VaultSettingsDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Arka Planda Otomatik Kilitle", color = Color.White, fontSize = 13.sp)
+                    Text(
+                        "Videoları Sessiz Başlat",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(checked = startMutedEnabled, onCheckedChange = onToggleStartMuted)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Arka Planda Otomatik Kilitle",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        modifier = Modifier.weight(1f)
+                    )
                     Switch(checked = autoLockEnabled, onCheckedChange = onToggleAutoLock)
                 }
                 HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
@@ -482,13 +523,17 @@ private fun VaultSettingsDialog(
                     value = oldPin,
                     onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) oldPin = it },
                     label = { Text("Mevcut PIN") },
-                    singleLine = true
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = newPin,
                     onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) newPin = it },
                     label = { Text("Yeni PIN") },
-                    singleLine = true
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 msg?.let { Text(it, color = Color(0xFF4ADE80), fontSize = 12.sp) }
             }

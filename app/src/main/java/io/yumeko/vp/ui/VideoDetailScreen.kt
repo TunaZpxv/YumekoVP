@@ -49,6 +49,7 @@ fun VideoDetailScreen(
     video: VaultVideoItem,
     allVideos: List<VaultVideoItem>,
     isFullscreen: Boolean,
+    startMuted: Boolean,
     loadThumbnail: (String) -> ByteArray?,
     onSelectVideo: (VaultVideoItem) -> Unit,
     onEditMetadata: (VaultVideoItem, String, String) -> Unit,
@@ -130,6 +131,7 @@ fun VideoDetailScreen(
             authToken = authToken,
             videoId = video.id,
             videoTitle = video.title,
+            startMuted = startMuted,
             modifier = if (isFullscreen) {
                 Modifier.fillMaxSize()
             } else {
