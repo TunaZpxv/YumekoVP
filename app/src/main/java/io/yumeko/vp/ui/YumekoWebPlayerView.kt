@@ -16,28 +16,20 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
 private const val TAG = "YumekoWebPlayer"
 
 class YumekoAndroidBridge(
     private val onFullscreen: (Boolean) -> Unit,
-    private val onEnterPip: () -> Unit,
-    private val onClosePlayer: () -> Unit
+    private val onToggleOrientation: () -> Unit
 ) {
     @JavascriptInterface
     fun setFullscreen(fullscreen: Boolean) {
@@ -45,13 +37,8 @@ class YumekoAndroidBridge(
     }
 
     @JavascriptInterface
-    fun enterPip() {
-        onEnterPip()
-    }
-
-    @JavascriptInterface
-    fun closePlayer() {
-        onClosePlayer()
+    fun toggleOrientation() {
+        onToggleOrientation()
     }
 }
 
@@ -62,11 +49,11 @@ fun YumekoWebPlayerView(
     authToken: String,
     videoId: String,
     videoTitle: String,
-    isInPipMode: Boolean,
+    modifier: Modifier = Modifier,
+    onWebViewReady: (WebView?) -> Unit = {},
     onOpenFileChooser: (ValueCallback<Array<Uri>>, Array<String>) -> Boolean,
     onFullscreenChanged: (Boolean) -> Unit,
-    onEnterPip: () -> Unit,
-    onClosePlayer: () -> Unit
+    onToggleOrientation: () -> Unit
 ) {
     val streamUrl = "http://127.0.0.1:$serverPort/stream/$videoId?token=$authToken"
     val playerUrl = "http://127.0.0.1:$serverPort/index.html" +
@@ -74,15 +61,14 @@ fun YumekoWebPlayerView(
         "&vaultTitle=${Uri.encode(videoTitle)}"
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
+        modifier = modifier.background(Color.Black)
     ) {
         key(videoId, serverPort) {
             val webViewRef = remember { mutableStateOf<WebView?>(null) }
 
             DisposableEffect(Unit) {
                 onDispose {
+                    onWebViewReady(null)
                     webViewRef.value?.apply {
                         stopLoading()
                         loadUrl("about:blank")
@@ -97,6 +83,7 @@ fun YumekoWebPlayerView(
                 factory = { ctx ->
                     WebView(ctx).apply {
                         webViewRef.value = this
+                        onWebViewReady(this)
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
@@ -144,7 +131,7 @@ fun YumekoWebPlayerView(
                             }
                         }
                         addJavascriptInterface(
-                            YumekoAndroidBridge(onFullscreenChanged, onEnterPip, onClosePlayer),
+                            YumekoAndroidBridge(onFullscreenChanged, onToggleOrientation),
                             "YumekoAndroid"
                         )
                         loadUrl(playerUrl)

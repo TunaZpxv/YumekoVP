@@ -17,6 +17,7 @@ import javax.crypto.SecretKey
 data class VaultVideoItem(
     val id: String,
     val title: String,
+    val description: String = "",
     val fileName: String,
     val mimeType: String,
     val sizeBytes: Long,
@@ -51,6 +52,7 @@ class VaultRepository(private val context: Context) {
                     val item = VaultVideoItem(
                         id = o.getString("id"),
                         title = o.getString("title"),
+                        description = o.optString("description", ""),
                         fileName = o.getString("fileName"),
                         mimeType = o.optString("mimeType", "video/mp4"),
                         sizeBytes = o.getLong("sizeBytes"),
@@ -73,6 +75,7 @@ class VaultRepository(private val context: Context) {
                 JSONObject().apply {
                     put("id", item.id)
                     put("title", item.title)
+                    put("description", item.description)
                     put("fileName", item.fileName)
                     put("mimeType", item.mimeType)
                     put("sizeBytes", item.sizeBytes)
@@ -107,9 +110,9 @@ class VaultRepository(private val context: Context) {
             val frame = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 ?: retriever.frameAtTime
             if (frame != null) {
-                val scaled = Bitmap.createScaledBitmap(frame, 320, 180, true)
+                val scaled = Bitmap.createScaledBitmap(frame, 640, 360, true)
                 val baos = ByteArrayOutputStream()
-                scaled.compress(Bitmap.CompressFormat.JPEG, 78, baos)
+                scaled.compress(Bitmap.CompressFormat.JPEG, 84, baos)
                 val encThumb = ChunkedVaultCipher.encryptBytes(baos.toByteArray(), key)
                 File(thumbsDir, "$id.ymkt").writeBytes(encThumb)
                 if (scaled != frame) scaled.recycle()
@@ -145,6 +148,22 @@ class VaultRepository(private val context: Context) {
         } catch (_: Exception) {
             null
         }
+    }
+
+    fun updateVideoMetadata(id: String, newTitle: String, newDescription: String, key: SecretKey) {
+        val cleanTitle = newTitle.trim()
+        val cleanDesc = newDescription.trim()
+        val updated = loadIndex(key).map { item ->
+            if (item.id == id) {
+                item.copy(
+                    title = cleanTitle.ifEmpty { item.title },
+                    description = cleanDesc
+                )
+            } else {
+                item
+            }
+        }
+        saveIndex(updated, key)
     }
 
     fun deleteVideo(id: String, key: SecretKey) {

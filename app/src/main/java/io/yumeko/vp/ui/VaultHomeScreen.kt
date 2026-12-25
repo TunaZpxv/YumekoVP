@@ -6,12 +6,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,8 +20,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -31,6 +28,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.yumeko.vp.R
 import io.yumeko.vp.data.VaultVideoItem
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -41,19 +43,21 @@ fun VaultHomeScreen(
     loadThumbnail: (String) -> ByteArray?,
     onImportFromGallery: () -> Unit,
     onPlayVideo: (VaultVideoItem) -> Unit,
+    onEditMetadata: (VaultVideoItem, String, String) -> Unit,
     onDeleteVideo: (VaultVideoItem) -> Unit,
     onLockVault: () -> Unit,
     onToggleAutoLock: (Boolean) -> Unit,
     onChangePin: (String, String) -> Boolean
 ) {
     var pendingDelete by remember { mutableStateOf<VaultVideoItem?>(null) }
+    var pendingEdit by remember { mutableStateOf<VaultVideoItem?>(null) }
     var showSettings by remember { mutableStateOf(false) }
 
     Scaffold(
-        containerColor = Color(0xFF050507),
+        containerColor = Color(0xFF07070B),
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0A0A0F)),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF101016)),
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Image(
@@ -62,31 +66,30 @@ fun VaultHomeScreen(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(34.dp)
-                                .clip(RoundedCornerShape(9.dp))
+                                .clip(RoundedCornerShape(10.dp))
                         )
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(
                                 "YumekoVP",
                                 color = Color.White,
-                                fontSize = 17.sp,
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                "AES-256-GCM Encrypted Vault",
-                                color = Color(0xFF4ADE80),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold
+                                "${videos.size} Şifreli Video",
+                                color = Color(0xFFA1A1AA),
+                                fontSize = 11.sp
                             )
                         }
                     }
                 },
                 actions = {
                     IconButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White)
+                        Icon(Icons.Default.Settings, contentDescription = "Ayarlar", tint = Color.White)
                     }
                     IconButton(onClick = onLockVault) {
-                        Icon(Icons.Default.Lock, contentDescription = "Lock Vault", tint = Color(0xFFFF4D58))
+                        Icon(Icons.Default.Lock, contentDescription = "Kilitle", tint = Color(0xFFE50914))
                     }
                 }
             )
@@ -104,110 +107,90 @@ fun VaultHomeScreen(
                             modifier = Modifier.size(18.dp)
                         )
                     } else {
-                        Icon(Icons.Default.Add, contentDescription = "Import")
+                        Icon(Icons.Default.Add, contentDescription = "Video Yükle")
                     }
                 },
-                text = { Text(if (isImporting) "Encrypting..." else "Import Video") }
+                text = { Text(if (isImporting) "Şifreleniyor..." else "Video Yükle") }
             )
         }
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp)
-        ) {
-            Spacer(Modifier.height(12.dp))
-
-            // Security Status Banner
-            Row(
+        if (videos.isEmpty()) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF121218))
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    Icons.Default.Security,
-                    contentDescription = null,
-                    tint = Color(0xFF4ADE80),
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "Imported videos are encrypted inside app storage (.ymkv) and remain safe even if deleted from your Gallery.",
-                    color = Color(0xFFD4D4D8),
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp
-                )
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            if (videos.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            Icons.Default.VideoLibrary,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.25f),
-                            modifier = Modifier.size(64.dp)
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            "Your Encrypted Vault is Empty",
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Tap \"Import Video\" to encrypt and store videos from your Gallery.",
-                            color = Color(0xFFA1A1AA),
-                            fontSize = 12.sp
-                        )
-                    }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        Icons.Default.VideoLibrary,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.25f),
+                        modifier = Modifier.size(68.dp)
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        "Kasanız Şu An Boş",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Galeriden video yükleyin; galeriden silseniz bile şifreli olarak burada saklanır.",
+                        color = Color(0xFFA1A1AA),
+                        fontSize = 13.sp
+                    )
                 }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 160.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(bottom = 96.dp)
-                ) {
-                    items(videos, key = { it.id }) { item ->
-                        val thumbBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = item.id) {
-                            value = withContext(Dispatchers.IO) {
-                                loadThumbnail(item.id)?.let {
-                                    BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap()
-                                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                items(videos, key = { it.id }) { item ->
+                    val thumbBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = item.id) {
+                        value = withContext(Dispatchers.IO) {
+                            loadThumbnail(item.id)?.let {
+                                BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap()
                             }
                         }
-                        VaultVideoCard(
-                            item = item,
-                            bitmap = thumbBitmap,
-                            onClick = { onPlayVideo(item) },
-                            onDelete = { pendingDelete = item }
-                        )
                     }
+                    VaultFeedCard(
+                        item = item,
+                        bitmap = thumbBitmap,
+                        onOpenVideo = { onPlayVideo(item) },
+                        onEdit = { pendingEdit = item },
+                        onDelete = { pendingDelete = item }
+                    )
                 }
             }
         }
     }
 
+    pendingEdit?.let { item ->
+        EditVideoMetadataDialog(
+            item = item,
+            onSave = { newTitle, newDesc ->
+                onEditMetadata(item, newTitle, newDesc)
+                pendingEdit = null
+            },
+            onDismiss = { pendingEdit = null }
+        )
+    }
+
     pendingDelete?.let { item ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            containerColor = Color(0xFF14141B),
-            title = { Text("Delete Encrypted Video?", color = Color.White) },
+            containerColor = Color(0xFF181820),
+            title = { Text("Şifreli Videoyu Sil?", color = Color.White) },
             text = {
                 Text(
-                    "\"${item.fileName}\" will be permanently erased from the vault.",
+                    "\"${item.title}\" kalıcı olarak kasadan silinecek.",
                     color = Color(0xFFA1A1AA)
                 )
             },
@@ -216,12 +199,12 @@ fun VaultHomeScreen(
                     onDeleteVideo(item)
                     pendingDelete = null
                 }) {
-                    Text("Delete", color = Color(0xFFFF4D58), fontWeight = FontWeight.Bold)
+                    Text("Sil", color = Color(0xFFFF4D58), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) {
-                    Text("Cancel", color = Color.White)
+                    Text("İptal", color = Color.White)
                 }
             }
         )
@@ -238,20 +221,24 @@ fun VaultHomeScreen(
 }
 
 @Composable
-private fun VaultVideoCard(
+private fun VaultFeedCard(
     item: VaultVideoItem,
     bitmap: ImageBitmap?,
-    onClick: () -> Unit,
+    onOpenVideo: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
+            .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF121218))
+            .background(Color(0xFF13131B))
             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
-            .clickable { onClick() }
+            .clickable { onOpenVideo() }
     ) {
+        // Full-width 16:9 Thumbnail
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -269,9 +256,9 @@ private fun VaultVideoCard(
                 Icon(
                     Icons.Default.PlayArrow,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.6f),
+                    tint = Color.White.copy(alpha = 0.55f),
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(48.dp)
                         .align(Alignment.Center)
                 )
             }
@@ -279,24 +266,17 @@ private fun VaultVideoCard(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(6.dp)
+                    .padding(10.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .background(Color.Black.copy(alpha = 0.72f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
-                Text("AES-256", color = Color(0xFF4ADE80), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-            }
-
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(2.dp)
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.6f))
-            ) {
-                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color.White, modifier = Modifier.size(15.dp))
+                Text(
+                    "AES-256",
+                    color = Color(0xFF4ADE80),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
 
             if (item.durationMs > 0) {
@@ -305,34 +285,170 @@ private fun VaultVideoCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(6.dp)
+                        .padding(10.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(Color.Black.copy(alpha = 0.75f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .background(Color.Black.copy(alpha = 0.8f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
-                    Text(durText, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        durText,
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }
 
-        Column(modifier = Modifier.padding(10.dp)) {
+        // Title + Description + Action Row (matches Reference Image 3 feed style in Dark Theme)
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Text(
                 text = item.title,
                 color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                lineHeight = 22.sp,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(2.dp))
+
+            Spacer(Modifier.height(6.dp))
+
             val mb = item.sizeBytes / (1024.0 * 1024.0)
+            val dateStr = remember(item.importedAtMs) {
+                SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(item.importedAtMs))
+            }
+            val descText = item.description.ifBlank {
+                "$dateStr • ${String.format("%.1f MB", mb)} • Şifreli kasa içinde güvenle saklanıyor."
+            }
+
             Text(
-                text = String.format("%.1f MB • Encrypted", mb),
-                color = Color(0xFFA1A1AA),
-                fontSize = 11.sp
+                text = descText,
+                color = Color(0xFFB4B4BE),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
             )
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.MoreVert,
+                            contentDescription = "Seçenekler",
+                            tint = Color(0xFFA1A1AA)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        containerColor = Color(0xFF1F1F28)
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Başlık & Açıklama Düzenle", color = Color.White) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Edit, contentDescription = null, tint = Color.White)
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onEdit()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Videoyu Sil", color = Color(0xFFFF4D58)) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFFF4D58))
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onDelete()
+                            }
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = onOpenVideo,
+                    shape = RoundedCornerShape(50),
+                    color = Color(0xFFE50914)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            "Videoyu İzle",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            }
         }
     }
+}
+
+@Composable
+fun EditVideoMetadataDialog(
+    item: VaultVideoItem,
+    onSave: (String, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var title by remember(item.id) { mutableStateOf(item.title) }
+    var description by remember(item.id) { mutableStateOf(item.description) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF181820),
+        title = { Text("Video Bilgilerini Düzenle", color = Color.White, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Başlık") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Açıklama (isteğe bağlı)") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(title, description) }) {
+                Text("Kaydet", color = Color(0xFFE50914), fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("İptal", color = Color.White)
+            }
+        }
+    )
 }
 
 @Composable
@@ -348,8 +464,8 @@ private fun VaultSettingsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF14141B),
-        title = { Text("Vault Security Settings", color = Color.White) },
+        containerColor = Color(0xFF181820),
+        title = { Text("Kasa Güvenlik Ayarları", color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
@@ -357,21 +473,21 @@ private fun VaultSettingsDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Auto-Lock in Background", color = Color.White, fontSize = 13.sp)
+                    Text("Arka Planda Otomatik Kilitle", color = Color.White, fontSize = 13.sp)
                     Switch(checked = autoLockEnabled, onCheckedChange = onToggleAutoLock)
                 }
                 HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
-                Text("Change PIN (4–6 digits)", color = Color(0xFFA1A1AA), fontSize = 12.sp)
+                Text("PIN Değiştir (4–6 hane)", color = Color(0xFFA1A1AA), fontSize = 12.sp)
                 OutlinedTextField(
                     value = oldPin,
                     onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) oldPin = it },
-                    label = { Text("Current PIN") },
+                    label = { Text("Mevcut PIN") },
                     singleLine = true
                 )
                 OutlinedTextField(
                     value = newPin,
                     onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) newPin = it },
-                    label = { Text("New PIN") },
+                    label = { Text("Yeni PIN") },
                     singleLine = true
                 )
                 msg?.let { Text(it, color = Color(0xFF4ADE80), fontSize = 12.sp) }
@@ -380,19 +496,19 @@ private fun VaultSettingsDialog(
         confirmButton = {
             TextButton(onClick = {
                 if (newPin.length in 4..6 && onChangePin(oldPin, newPin)) {
-                    msg = "PIN updated!"
+                    msg = "PIN güncellendi!"
                     oldPin = ""
                     newPin = ""
                 } else {
-                    msg = "Invalid current or new PIN."
+                    msg = "Mevcut veya yeni PIN geçersiz."
                 }
             }) {
-                Text("Update PIN", color = Color(0xFFE50914), fontWeight = FontWeight.Bold)
+                Text("Güncelle", color = Color(0xFFE50914), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = Color.White)
+                Text("Kapat", color = Color.White)
             }
         }
     )

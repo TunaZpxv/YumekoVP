@@ -1,14 +1,12 @@
 package io.yumeko.vp
 
-import android.app.PictureInPictureParams
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.util.Rational
 import android.view.WindowManager
 import android.webkit.ValueCallback
+import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -26,7 +24,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,7 +36,7 @@ import io.yumeko.vp.data.VaultVideoItem
 import io.yumeko.vp.server.EncryptedVaultStreamServer
 import io.yumeko.vp.ui.PinLockScreen
 import io.yumeko.vp.ui.VaultHomeScreen
-import io.yumeko.vp.ui.YumekoWebPlayerView
+import io.yumeko.vp.ui.VideoDetailScreen
 import io.yumeko.vp.update.AppUpdater
 import io.yumeko.vp.update.UpdateRelease
 import kotlinx.coroutines.Dispatchers
@@ -57,13 +54,13 @@ class MainActivity : ComponentActivity() {
     private var vaultKeyState by mutableStateOf<SecretKey?>(null)
     private var videosState by mutableStateOf<List<VaultVideoItem>>(emptyList())
     private var activeVideoState by mutableStateOf<VaultVideoItem?>(null)
+    private var isPlayerFullscreenState by mutableStateOf(false)
     private var isImportingState by mutableStateOf(false)
-    private var isInPipState by mutableStateOf(false)
     private var pinErrorState by mutableStateOf<String?>(null)
     private var lockoutSecondsState by mutableStateOf(0L)
     private var isUnlockingState by mutableStateOf(false)
 
-    // Prevents Auto-Lock from locking the vault while system file/gallery picker is open
+    private var activeWebViewRef: WebView? = null
     private var suppressAutoLockOnce = false
     private var pendingWebFileCallback: ValueCallback<Array<Uri>>? = null
 
@@ -107,8 +104,8 @@ class MainActivity : ComponentActivity() {
             WindowManager.LayoutParams.FLAG_SECURE,
             WindowManager.LayoutParams.FLAG_SECURE
         )
-        window.statusBarColor = android.graphics.Color.parseColor("#050507")
-        window.navigationBarColor = android.graphics.Color.parseColor("#050507")
+        window.statusBarColor = android.graphics.Color.parseColor("#07070B")
+        window.navigationBarColor = android.graphics.Color.parseColor("#07070B")
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
@@ -147,23 +144,25 @@ class MainActivity : ComponentActivity() {
             }
 
             BackHandler(enabled = activeVideoState != null) {
-                activeVideoState = null
-                applyFullscreenSystemUi(false)
+                if (isPlayerFullscreenState) {
+                    isPlayerFullscreenState = false
+                    applyFullscreenSystemUi(false)
+                    activeWebViewRef?.evaluateJavascript(
+                        "window.__yumekoSetFullscreen && window.__yumekoSetFullscreen(false)",
+                        null
+                    )
+                } else {
+                    activeVideoState = null
+                    isPlayerFullscreenState = false
+                    applyFullscreenSystemUi(false)
+                }
             }
 
             val currentKey = vaultKeyState
             val currentVideo = activeVideoState
 
-            // Always hide Android system status & navigation bars while a video is open
-            LaunchedEffect(currentVideo != null, isInPipState) {
-                val ctrl = WindowCompat.getInsetsController(window, window.decorView)
-                if (currentVideo != null && !isInPipState) {
-                    ctrl.systemBarsBehavior =
-                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    ctrl.hide(WindowInsetsCompat.Type.systemBars())
-                } else {
-                    ctrl.show(WindowInsetsCompat.Type.systemBars())
-                }
+            LaunchedEffect(currentVideo != null, isPlayerFullscreenState) {
+                applyFullscreenSystemUi(currentVideo != null && isPlayerFullscreenState)
             }
 
             when {
@@ -204,9 +203,9 @@ class MainActivity : ComponentActivity() {
                                             withContext(Dispatchers.Main) {
                                                 lockoutSecondsState = lock
                                                 pinErrorState = if (lock > 0) {
-                                                    "Locked for ${lock}s"
+                                                    "${lock}s kilitlendi"
                                                 } else {
-                                                    "Incorrect PIN"
+                                                    "Hatalı PIN"
                                                 }
                                                 isUnlockingState = false
                                             }
@@ -214,7 +213,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 } catch (e: Exception) {
                                     withContext(Dispatchers.Main) {
-                                        pinErrorState = e.message ?: "Security error"
+                                        pinErrorState = e.message ?: "Güvenlik hatası"
                                         isUnlockingState = false
                                     }
                                 }
@@ -224,12 +223,27 @@ class MainActivity : ComponentActivity() {
                 }
 
                 currentVideo != null -> {
-                    YumekoWebPlayerView(
+                    VideoDetailScreen(
                         serverPort = streamServer.port,
                         authToken = streamServer.authToken,
-                        videoId = currentVideo.id,
-                        videoTitle = currentVideo.title,
-                        isInPipMode = isInPipState,
+                        video = currentVideo,
+                        allVideos = videosState,
+                        isFullscreen = isPlayerFullscreenState,
+                        loadThumbnail = { id -> vaultRepo.loadDecryptedThumbnail(id, currentKey) },
+                        onSelectVideo = { nextItem ->
+                            activeVideoState = nextItem
+                        },
+                        onEditMetadata = { item, newTitle, newDesc ->
+                            scope.launch(Dispatchers.IO) {
+                                vaultRepo.updateVideoMetadata(item.id, newTitle, newDesc, currentKey)
+                                val updated = vaultRepo.loadIndex(currentKey)
+                                withContext(Dispatchers.Main) {
+                                    videosState = updated
+                                    activeVideoState = updated.firstOrNull { it.id == item.id }
+                                }
+                            }
+                        },
+                        onWebViewReady = { wv -> activeWebViewRef = wv },
                         onOpenFileChooser = { callback, _ ->
                             pendingWebFileCallback?.onReceiveValue(null)
                             pendingWebFileCallback = callback
@@ -244,16 +258,26 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onFullscreenChanged = { fs ->
-                            runOnUiThread { applyFullscreenSystemUi(fs) }
-                        },
-                        onEnterPip = {
-                            runOnUiThread { enterAndroidPip() }
-                        },
-                        onClosePlayer = {
                             runOnUiThread {
-                                activeVideoState = null
-                                applyFullscreenSystemUi(false)
+                                isPlayerFullscreenState = fs
+                                applyFullscreenSystemUi(fs)
                             }
+                        },
+                        onToggleOrientation = {
+                            runOnUiThread {
+                                val isPortrait =
+                                    resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+                                requestedOrientation = if (isPortrait) {
+                                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                } else {
+                                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                }
+                            }
+                        },
+                        onBackToFeed = {
+                            isPlayerFullscreenState = false
+                            activeVideoState = null
+                            applyFullscreenSystemUi(false)
                         }
                     )
                 }
@@ -270,7 +294,18 @@ class MainActivity : ComponentActivity() {
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
                             )
                         },
-                        onPlayVideo = { item -> activeVideoState = item },
+                        onPlayVideo = { item ->
+                            isPlayerFullscreenState = false
+                            applyFullscreenSystemUi(false)
+                            activeVideoState = item
+                        },
+                        onEditMetadata = { item, newTitle, newDesc ->
+                            scope.launch(Dispatchers.IO) {
+                                vaultRepo.updateVideoMetadata(item.id, newTitle, newDesc, currentKey)
+                                val updated = vaultRepo.loadIndex(currentKey)
+                                withContext(Dispatchers.Main) { videosState = updated }
+                            }
+                        },
                         onDeleteVideo = { item ->
                             scope.launch(Dispatchers.IO) {
                                 vaultRepo.deleteVideo(item.id, currentKey)
@@ -393,6 +428,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun lockVault() {
+        isPlayerFullscreenState = false
         activeVideoState = null
         vaultKeyState = null
         videosState = emptyList()
@@ -406,55 +442,35 @@ class MainActivity : ComponentActivity() {
             ctrl.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             ctrl.hide(WindowInsetsCompat.Type.systemBars())
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            // Allow BOTH Portrait and Landscape fullscreen freely
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
         } else {
             ctrl.show(WindowInsetsCompat.Type.systemBars())
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
-    }
-
-    private fun enterAndroidPip() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activeVideoState != null) {
-            val params = PictureInPictureParams.Builder()
-                .setAspectRatio(Rational(16, 9))
-                .build()
-            enterPictureInPictureMode(params)
-        }
-    }
-
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        if (activeVideoState != null && !suppressAutoLockOnce) {
-            enterAndroidPip()
-        }
-    }
-
-    override fun onPictureInPictureModeChanged(
-        isInPictureInPictureMode: Boolean,
-        newConfig: Configuration
-    ) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        isInPipState = isInPictureInPictureMode
-    }
-
-    override fun onStop() {
-        super.onStop()
-        if (pinManager.isAutoLockEnabled() &&
-            !suppressAutoLockOnce &&
-            !isInPictureInPictureMode &&
-            !isChangingConfigurations
-        ) {
-            lockVault()
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && activeVideoState != null && !isInPipState) {
+        if (hasFocus && activeVideoState != null && isPlayerFullscreenState) {
             val ctrl = WindowCompat.getInsetsController(window, window.decorView)
             ctrl.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             ctrl.hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        activeWebViewRef?.evaluateJavascript(
+            "window.__yumekoPause && window.__yumekoPause()",
+            null
+        )
+        if (pinManager.isAutoLockEnabled() &&
+            !suppressAutoLockOnce &&
+            !isChangingConfigurations
+        ) {
+            lockVault()
         }
     }
 
