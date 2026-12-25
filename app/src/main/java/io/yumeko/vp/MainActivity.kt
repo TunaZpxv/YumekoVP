@@ -154,6 +154,18 @@ class MainActivity : ComponentActivity() {
             val currentKey = vaultKeyState
             val currentVideo = activeVideoState
 
+            // Always hide Android system status & navigation bars while a video is open
+            LaunchedEffect(currentVideo != null, isInPipState) {
+                val ctrl = WindowCompat.getInsetsController(window, window.decorView)
+                if (currentVideo != null && !isInPipState) {
+                    ctrl.systemBarsBehavior =
+                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    ctrl.hide(WindowInsetsCompat.Type.systemBars())
+                } else {
+                    ctrl.show(WindowInsetsCompat.Type.systemBars())
+                }
+            }
+
             when {
                 currentKey == null -> {
                     PinLockScreen(
@@ -433,6 +445,16 @@ class MainActivity : ComponentActivity() {
             !isChangingConfigurations
         ) {
             lockVault()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && activeVideoState != null && !isInPipState) {
+            val ctrl = WindowCompat.getInsetsController(window, window.decorView)
+            ctrl.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            ctrl.hide(WindowInsetsCompat.Type.systemBars())
         }
     }
 
