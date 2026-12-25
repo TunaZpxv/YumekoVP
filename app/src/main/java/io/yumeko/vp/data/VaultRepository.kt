@@ -11,6 +11,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.SecretKey
 
 data class VaultVideoItem(
@@ -33,8 +34,11 @@ class VaultRepository(private val context: Context) {
         File(this, ".nomedia").apply { if (!exists()) createNewFile() }
     }
     private val indexFile = File(context.filesDir, "vault_index.enc")
+    private val mimeCache = ConcurrentHashMap<String, String>()
 
     fun getEncryptedVideoFile(id: String): File = File(vaultDir, "$id.ymkv")
+
+    fun getVideoMimeType(id: String): String = mimeCache[id] ?: "video/mp4"
 
     fun loadIndex(key: SecretKey): List<VaultVideoItem> {
         if (!indexFile.exists()) return emptyList()
@@ -44,17 +48,17 @@ class VaultRepository(private val context: Context) {
             buildList {
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
-                    add(
-                        VaultVideoItem(
-                            id = o.getString("id"),
-                            title = o.getString("title"),
-                            fileName = o.getString("fileName"),
-                            mimeType = o.optString("mimeType", "video/mp4"),
-                            sizeBytes = o.getLong("sizeBytes"),
-                            durationMs = o.optLong("durationMs", 0L),
-                            importedAtMs = o.getLong("importedAtMs")
-                        )
+                    val item = VaultVideoItem(
+                        id = o.getString("id"),
+                        title = o.getString("title"),
+                        fileName = o.getString("fileName"),
+                        mimeType = o.optString("mimeType", "video/mp4"),
+                        sizeBytes = o.getLong("sizeBytes"),
+                        durationMs = o.optLong("durationMs", 0L),
+                        importedAtMs = o.getLong("importedAtMs")
                     )
+                    mimeCache[item.id] = item.mimeType
+                    add(item)
                 }
             }.sortedByDescending { it.importedAtMs }
         } catch (_: Exception) {
@@ -126,6 +130,7 @@ class VaultRepository(private val context: Context) {
             importedAtMs = System.currentTimeMillis()
         )
 
+        mimeCache[id] = mime
         val current = loadIndex(key).toMutableList()
         current.add(0, item)
         saveIndex(current, key)
